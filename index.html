@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kuisine</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#141414" />
+  <style>
+    :root { --bg: #F3EDE4; --card: #FFFFFF; --ink: #141414; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); padding: 24px; }
+    .box { max-width: 680px; margin: 0 auto; background: var(--card); border-radius: 20px; padding: 24px; border: 1px solid #E2D9CC; }
+    .status { font-size: 14px; padding: 10px 14px; border-radius: 12px; background: #F3EDE4; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>Kuisine</h1>
+    <p>Live-camera recipe community</p>
+    <div id="status" class="status">Connecting to Supabase…</div>
+    <ul id="recipes"></ul>
+  </div>
+
+  <script type="module">
+    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+    const supabase = createClient(
+      'https://xcsrjznseuzbmqcciswq.supabase.co',
+      'sb_publishable_3WGRVYmNwqh0dtUrcBoX2g_gOlSMpSE'
+    );
+
+    const statusEl = document.getElementById('status');
+    const listEl = document.getElementById('recipes');
+
+    const { data, error } = await supabase
+      .from('recipes')
+      .select('id, title, category')
+      .order('created_at', { ascending: false })
+      .limit(20);
+
+    if (error) {
+      statusEl.textContent = 'Supabase error: ' + error.message;
+    } else {
+      statusEl.textContent = `Connected — ${data.length} recipe(s) in database.`;
+      listEl.innerHTML = data.map(r => `<li><strong>${r.title}</strong> (${r.category})</li>`).join('');
+    }
+  </script>
+</body>
+</html>
