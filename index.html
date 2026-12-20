@@ -7,6 +7,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.PNG" />
   <meta name="theme-color" content="#141414" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <style>
     :root { --bg: #F3EDE4; --card: #FFFFFF; --ink: #141414; --muted: #666; --border: #E2DACD; }
     * { box-sizing: border-box; }
@@ -69,7 +70,7 @@
   </div>
 
   <script type="module">
-    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+    const { createClient } = window.supabase;
 
     const SUPABASE_URL = 'https://xcsrjznseuzbmqcciswq.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_3WGRVYmNwqh0dtUrcBoX2g_gOlSMpSE';
@@ -86,8 +87,10 @@
 
     let stream = null;
     let capturedBlob = null;
-window.addEventListener('error', e => { statusEl.textContent = 'JS Error: ' + e.message; });
-window.addEventListener('unhandledrejection', e => { statusEl.textContent = 'Promise Error: ' + (e.reason?.message || e.reason); });
+
+    window.addEventListener('error', e => { statusEl.textContent = 'JS Error: ' + e.message; });
+    window.addEventListener('unhandledrejection', e => { statusEl.textContent = 'Promise Error: ' + (e.reason?.message || e.reason); });
+
     async function loadRecipes() {
       const { data, error } = await supabase
         .from('recipes')
@@ -129,4 +132,58 @@ window.addEventListener('unhandledrejection', e => { statusEl.textContent = 'Pro
       canvasEl.height = videoEl.videoHeight || 720;
       canvasEl.getContext('2d').drawImage(videoEl, 0, 0);
       canvasEl.toBlob(blob => {
-        capturedBlob = blob
+        capturedBlob = blob;
+        previewEl.src = URL.createObjectURL(blob);
+        previewEl.hidden = false;
+        if (stream) stream.getTracks().forEach(t => t.stop());
+        videoEl.hidden = true;
+      }, 'image/jpeg', 0.85);
+    });
+
+    formEl.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const title = document.getElementById('title').value.trim();
+      const ingredients = document.getElementById('ingredients').value.trim();
+      const steps = document.getElementById('steps').value.trim();
+
+      if (!capturedBlob) {
+        statusEl.textContent = 'Pehle Open Camera se live photo lein.';
+        return;
+      }
+
+      statusEl.textContent = 'Uploading photo & recipe...';
+      const fileName = `${Date.now()}.jpg`;
+      const { error: uploadError } = await supabase.storage
+        .from('recipe-photos')
+        .upload(fileName, capturedBlob, { contentType: 'image/jpeg' });
+
+      if (uploadError) {
+        statusEl.textContent = 'Photo upload failed: ' + uploadError.message;
+        return;
+      }
+
+      const { data: pub } = supabase.storage.from('recipe-photos').getPublicUrl(fileName);
+
+      const { error: insertError } = await supabase.from('recipes').insert({
+        title,
+        ingredients,
+        steps,
+        photo_url: pub.publicUrl
+      });
+
+      if (insertError) {
+        statusEl.textContent = 'Save failed: ' + insertError.message;
+        return;
+      }
+
+      formEl.reset();
+      previewEl.hidden = true;
+      capturedBlob = null;
+      snapBtn.disabled = true;
+      await loadRecipes();
+    });
+
+    loadRecipes();
+  </script>
+</body>
+</html>
