@@ -86,7 +86,8 @@
 
     let stream = null;
     let capturedBlob = null;
-
+window.addEventListener('error', e => { statusEl.textContent = 'JS Error: ' + e.message; });
+window.addEventListener('unhandledrejection', e => { statusEl.textContent = 'Promise Error: ' + (e.reason?.message || e.reason); });
     async function loadRecipes() {
       const { data, error } = await supabase
         .from('recipes')
