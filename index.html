@@ -8,43 +8,124 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.PNG" />
   <meta name="theme-color" content="#141414" />
   <style>
-    :root { --bg: #F3EDE4; --card: #FFFFFF; --ink: #141414; }
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); padding: 24px; }
-    .box { max-width: 680px; margin: 0 auto; background: var(--card); border-radius: 20px; padding: 24px; border: 1px solid #E2D9CC; }
-    .status { font-size: 14px; padding: 10px 14px; border-radius: 12px; background: #F3EDE4; margin-top: 12px; }
+    :root { --bg: #F3EDE4; --card: #FFFFFF; --ink: #141414; --muted: #666; --border: #E2DACD; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, sans-serif; padding: 16px; }
+    .box { max-width: 680px; margin: 0 auto; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+    h1 { margin: 0 0 4px; font-size: 24px; }
+    .status { font-size: 13px; background: #EFE9DF; padding: 8px 12px; border-radius: 10px; margin-top: 10px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
+    input, textarea, button { width: 100%; border-radius: 10px; font-size: 15px; }
+    input, textarea { border: 1px solid var(--border); padding: 10px 12px; background: #FCFBF9; color: var(--ink); }
+    textarea { min-height: 80px; resize: vertical; }
+    .row { display: flex; gap: 8px; margin-top: 10px; }
+    button { border: none; padding: 11px 14px; font-weight: 600; cursor: pointer; background: var(--ink); color: #fff; }
+    button.secondary { background: #EFE9DF; color: var(--ink); border: 1px solid var(--border); }
+    video, canvas, img.preview { width: 100%; border-radius: 12px; margin-top: 10px; background: #141414; }
+    .recipe { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+    .recipe img { width: 100%; max-height: 280px; object-fit: cover; border-radius: 12px; margin-bottom: 8px; }
+    .meta { font-size: 12px; color: var(--muted); white-space: pre-line; }
   </style>
 </head>
 <body>
   <div class="box">
-    <h1>Kuisine</h1>
-    <p>Live-camera recipe community</p>
-    <div id="status" class="status">Connecting to Supabase…</div>
-    <ul id="recipes"></ul>
+    <div class="card">
+      <h1>Kuisine</h1>
+      <div>Live-camera recipe community</div>
+      <div id="status" class="status">Connecting...</div>
+    </div>
+
+    <form id="recipe-form" class="card">
+      <h2 style="margin:0 0 6px;font-size:18px;">Add a Recipe</h2>
+
+      <label for="title">Recipe Name</label>
+      <input id="title" required placeholder="e.g. Whole-Wheat Pancakes" />
+
+      <label for="ingredients">Ingredients & Quantities</label>
+      <textarea id="ingredients" required placeholder="1 cup flour, 1 egg, milk..."></textarea>
+
+      <label for="steps">Step-by-Step Instructions</label>
+      <textarea id="steps" required placeholder="1. Mix... 2. Cook..."></textarea>
+
+      <label>Live Dish Photo</label>
+      <div class="row">
+        <button type="button" id="start-cam" class="secondary">Open Camera</button>
+        <button type="button" id="snap-btn" class="secondary" disabled>Capture Photo</button>
+      </div>
+      <video id="video" autoplay playsinline hidden></video>
+      <canvas id="canvas" hidden></canvas>
+      <img id="preview" class="preview" alt="Captured dish" hidden />
+
+      <div class="row">
+        <button type="submit" id="submit-btn">Publish Recipe</button>
+      </div>
+    </form>
+
+    <div class="card">
+      <h2 style="margin:0 0 8px;font-size:18px;">Community Recipes</h2>
+      <ul id="recipes" style="list-style:none;padding:0;margin:0;"></ul>
+    </div>
   </div>
 
   <script type="module">
     import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-    const supabase = createClient(
-      'https://xcsrjznseuzbmqcciswq.supabase.co',
-      'sb_publishable_3WGRVYmNwqh0dtUrcBoX2g_gOlSMpSE'
-    );
+    const SUPABASE_URL = 'https://xcsrjznseuzbmqcciswq.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_3WGRVYmNwqh0dtUrcBoX2g_gOlSMpSE';
+    const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
     const statusEl = document.getElementById('status');
     const listEl = document.getElementById('recipes');
+    const formEl = document.getElementById('recipe-form');
+    const videoEl = document.getElementById('video');
+    const canvasEl = document.getElementById('canvas');
+    const previewEl = document.getElementById('preview');
+    const startCamBtn = document.getElementById('start-cam');
+    const snapBtn = document.getElementById('snap-btn');
 
-    const { data, error } = await supabase
-      .from('recipes')
-      .select('id, title, category')
-      .order('created_at', { ascending: false })
-      .limit(20);
+    let stream = null;
+    let capturedBlob = null;
 
-    if (error) {
-      statusEl.textContent = 'Supabase error: ' + error.message;
-    } else {
+    async function loadRecipes() {
+      const { data, error } = await supabase
+        .from('recipes')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        statusEl.textContent = 'Database error: ' + error.message;
+        return;
+      }
+
       statusEl.textContent = `Connected — ${data.length} recipe(s) in database.`;
-      listEl.innerHTML = data.map(r => `<li><strong>${r.title}</strong> (${r.category})</li>`).join('');
+      listEl.innerHTML = data.map(r => `
+        <li class="recipe">
+          ${r.photo_url ? `<img src="${r.photo_url}" alt="${r.title}" />` : ''}
+          <strong>${r.title}</strong>
+          <div class="meta"><strong>Ingredients:</strong> ${r.ingredients}\n<strong>Steps:</strong> ${r.steps}</div>
+        </li>
+      `).join('');
     }
-  </script>
-</body>
-</html>
+
+    startCamBtn.addEventListener('click', async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        videoEl.srcObject = stream;
+        videoEl.hidden = false;
+        snapBtn.disabled = false;
+        statusEl.textContent = 'Camera ready — dish frame kar ke Capture Photo dabayein.';
+      } catch (err) {
+        statusEl.textContent = 'Camera permission error: ' + err.message;
+      }
+    });
+
+    snapBtn.addEventListener('click', () => {
+      canvasEl.width = videoEl.videoWidth || 720;
+      canvasEl.height = videoEl.videoHeight || 720;
+      canvasEl.getContext('2d').drawImage(videoEl, 0, 0);
+      canvasEl.toBlob(blob => {
+        capturedBlob = blob
